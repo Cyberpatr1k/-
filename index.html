@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Компактная Змейка PRO</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            background-color: #0d0e15;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between; /* Распределяем элементы для удобства пальцев */
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px 15px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            color: #00ffcc;
+            overflow: hidden;
+        }
+        .header-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+        }
+        .scoreboard {
+            display: flex;
+            gap: 40px;
+            font-size: 20px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            text-shadow: 0 0 10px rgba(0, 255, 204, 0.4);
+            margin-bottom: 10px;
+        }
+        .scoreboard span { color: #fff; }
+        
+        .game-container {
+            position: relative;
+            box-shadow: 0 0 30px rgba(0, 255, 204, 0.15);
+            border-radius: 16px;
+            overflow: hidden;
+            width: 100%;
+            max-width: 320px; /* Уменьшили максимальную ширину поля */
+            aspect-ratio: 1 / 1;
+            transform: translateZ(0);
+            -webkit-transform: translateZ(0);
+            will-change: transform;
+        }
+        canvas {
+            background-color: #141520;
+            border: 4px solid #00ffcc;
+            width: 100%;
+            height: 100%;
+            display: block;
+            border-radius: 12px;
+        }
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(13, 14, 21, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease;
+            z-index: 10;
+        }
+        .overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .overlay h2 {
+            color: #ff0055;
+            font-size: 28px;
+            margin: 0 0 10px 0;
+            text-shadow: 0 0 15px #ff0055;
+        }
+        .overlay p { color: #fff; font-size: 16px; margin: 0 0 20px 0; }
+        .btn {
+            background: #00ffcc;
+            color: #0d0e15;
+            border: none;
+            padding: 12px 30px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 25px;
+            cursor: pointer;
+            box-shadow: 0 0 15px #00ffcc;
+        }
+
+        /* Новый прокачанный мобильный джойстик */
+        .controls {
+            display: none;
+            grid-template-areas: 
+                ". up ."
+                "left . right"
+                ". down .";
+            gap: 15px; /* Увеличили расстояние между кнопками */
+            margin-top: auto; /* Прижимаем джойстик вниз экрана */
+            margin-bottom: 10px;
+            width: 100%;
+            max-width: 240px;
+        }
+        .ctrl-btn {
+            width: 68px; /* Увеличили размер кнопок для удобства */
+            height: 68px;
+            background: rgba(20, 21, 32, 0.8);
+            border: 2px solid #00ffcc;
+            border-radius: 50%;
+            color: #00ffcc;
+            font-size: 26px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 4px 15px rgba(0, 255, 204, 0.1);
+            backdrop-filter: blur(5px);
+            -webkit-backdrop-filter: blur(5px);
+        }
+        .ctrl-btn:active {
+            background: #00ffcc;
+            color: #0d0e15;
+            box-shadow: 0 0 20px #00ffcc;
+            transform: scale(0.95);
+        }
+        .btn-up { grid-area: up; }
+        .btn-down { grid-area: down; }
+        .btn-left { grid-area: left; }
+        .btn-right { grid-area: right; }
+
+        @media (max-pointer: coarse), (max-width: 768px) {
+            .controls { display: grid; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="header-area">
+    <div class="scoreboard">
+        <div>Счет: <span id="score">0</span></div>
+        <div>Рекорд: <span id="highScore">0</span></div>
+    </div>
+
+    <div class="game-container" id="touchArea">
+        <canvas id="gameCanvas" width="300" height="300"></canvas> <!-- Уменьшили разрешение холста -->
+        <div class="overlay" id="gameOverMenu">
+            <h2>ИГРА ОКОНЧЕНА</h2>
+            <p>Вы набрали: <span id="finalScore">0</span> очков</p>
+            <button class="btn" id="startBtn" onclick="handleStartButtonClick()">ИГРАТЬ</button>
+        </div>
+    </div>
+</div>
+
+<!-- Прокачанный джойстик -->
+<div class="controls">
+    <div class="ctrl-btn btn-up" id="ctrlUp">↑</div>
+    <div class="ctrl-btn btn-left" id="ctrlLeft">←</div>
+    <div class="ctrl-btn btn-right" id="ctrlRight">→</div>
+    <div class="ctrl-btn btn-down" id="ctrlDown">↓</div>
+</div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreText = document.getElementById("score");
+    const highScoreText = document.getElementById("highScore");
+    const finalScoreText = document.getElementById("finalScore");
+    const gameOverMenu = document.getElementById("gameOverMenu");
+    const touchArea = document.getElementById("touchArea");
+    const startBtn = document.getElementById("startBtn");
+
+    // Новые параметры уменьшенного поля (15 на 15 клеток)
+    const gridSize = 20;
+    const tileCount = 15; 
+
+    let snake, food, score, gameSpeed;
+    let dx, dy, nextDx, nextDy;
+    let lastStepTime = 0;
+    let isRunning = false;
+
+    let highScore = localStorage.getItem("snakeMaxScore") || 0;
+    highScoreText.textContent = highScore;
+
+    let audioCtx = null;
+    function initAudio() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function triggerVibration() {
+        if (navigator.vibrate) {
+            navigator.vibrate(15); // Короткая мягкая вибрация при нажатии кнопок
+        }
+    }
+
+    function playEatSound() {
+        if (!audioCtx || audioCtx.state === 'suspended') return;
+        try {
+            let osc = audioCtx.createOscillator();
+            let gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(320, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(700, audioCtx.currentTime + 0.08);
+            gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.08);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.08);
+        } catch(e) {}
+    }
+
+    function playOverSound() {
+        if (!audioCtx || audioCtx.state === 'suspended') return;
+        try {
+            let osc = audioCtx.createOscillator();
+            let gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(180, audioCtx.currentTime);
+            osc.frequency.linearRampToValueAtTime(40, audioCtx.currentTime + 0.35);
+            gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.35);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.35);
+        } catch(e) {}
+    }
+
+    function handleStartButtonClick() {
+        initAudio();
+        triggerVibration();
+        startNewGame();
+    }
+
+    function startNewGame() {
+        // Спавним змейку ближе к центру нового компактного поля
+        snake = [{x: 7, y: 7, prevX: 7, prevY: 7}];
+        dx = 1; dy = 0;
+        nextDx = 1; nextDy = 0;
+        score = 0;
+        gameSpeed = 170; // Чуть снизили стартовую скорость для лучшего контроля на мелком поле
+        
+        scoreText.textContent = score;
+        startBtn.textContent = "ИГРАТЬ СНОВА";
+        gameOverMenu.classList.remove("active");
+        
+        generateFood();
+        isRunning = true;
+        lastStepTime = performance.now();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function gameLoop(now) {
+        if (!isRunning) return;
+        let deltaTime = now - lastStepTime;
+
+        if (deltaTime >= gameSpeed) {
+            dx = nextDx; dy = nextDy;
+            
+            snake.forEach(part => {
+                part.prevX = part.x;
+                part.prevY = part.y;
+            });
+
+            let newHead = {
+                x: snake[0].x + dx,
+                y: snake[0].y + dy,
+                prevX: snake[0].x,
+                prevY: snake[0].y
+            };
+
+            snake.unshift(newHead);
+
+            if (newHead.x === food.x && newHead.y === food.y) {
+                score += 10;
+                scoreText.textContent = score;
+                playEatSound();
+                if (gameSpeed > 85) gameSpeed -= 5;
+                generateFood();
+            } else {
+                snake.pop();
+            }
+
+            if (isGameOver()) {
+                handleGameOver();
+                return;
+            }
+
+            lastStepTime = now - (deltaTime % gameSpeed);
+            deltaTime = now - lastStepTime;
+        }
+
+        let moveProgress = Math.min(1, deltaTime / gameSpeed);
+        render(moveProgress);
+        requestAnimationFrame(gameLoop);
+    }
+
+    function render(progress) {
+        ctx.fillStyle = "#141520";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Еда
+        const foodX = food.x * gridSize + gridSize / 2;
+        const foodY = food.y * gridSize + gridSize / 2;
+        ctx.fillStyle = "#ff0055";
+        ctx.beginPath();
+        ctx.arc(foodX, foodY, gridSize / 2 - 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Змейка
+        snake.forEach((part, index) => {
+            let currentX = part.prevX + (part.x - part.prevX) * progress;
+            let currentY = part.prevY + (part.y - part.prevY) * progress;
+
+            let pixelX = currentX * gridSize + gridSize / 2;
+            let pixelY = currentY * gridSize + gridSize / 2;
+
+            if (index === 0) {
+                ctx.fillStyle = "#00ffcc";
+                ctx.beginPath();
+                ctx.arc(pixelX, pixelY, gridSize / 2 - 1, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = "#0d0e15";
+                let eyeX1 = pixelX, eyeY1 = pixelY, eyeX2 = pixelX, eyeY2 = pixelY;
+                if (dx === 1)  { eyeX1 += 3; eyeY1 -= 3; eyeX2 += 3; eyeY2 += 3; }
+                if (dx === -1) { eyeX1 -= 3; eyeY1 -= 3; eyeX2 -= 3; eyeY2 += 3; }
+                if (dy === 1)  { eyeX1 -= 3; eyeY1 += 3; eyeX2 += 3; eyeY2 += 3; }
+                if (dy === -1) { eyeX1 -= 3; eyeY1 -= 3; eyeX2 += 3; eyeY2 -= 3; }
+                
+                ctx.beginPath(); ctx.arc(eyeX1, eyeY1, 1.8, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(eyeX2, eyeY2, 1.8, 0, Math.PI * 2); ctx.fill();
+            } else {
+                ctx.fillStyle = "#00aa88";
+                let tailScale = Math.max(4, (gridSize / 2) - (index * 0.4));
+                ctx.beginPath();
+                ctx.arc(pixelX, pixelY, tailScale, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+    }
+
+    function generateFood() {
+        food = {
+            x: Math.floor(Math.random() * tileCount),
+            y: Math.floor(Math.random() * tileCount)
+        };
+        if (snake.some(part => part.x === food.x && part.y === food.y)) generateFood();
+    }
+
+    function isGameOver() {
+        let head = snake[0];
+        if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) return true;
+        for (let i = 1; i < snake.length; i++) {
+            if (snake[i].x === head.x && snake[i].y === head.y) return true;
+        }
+        return false;
+    }
+
+    function handleGameOver() {
+        isRunning = false;
+        playOverSound();
+        if (navigator.vibrate) navigator.vibrate([100, 50, 100]); // Двойная вибрация при проигрыше
+        finalScoreText.textContent = score;
+        if (score > highScore) {
+            highScore = score;
+            localStorage.setItem("snakeMaxScore", highScore);
+            highScoreText.textContent = highScore;
+        }
+        gameOverMenu.classList.add("active");
+    }
+
+    function changeDirection(direction) {
+        if (direction === 'up' && dy === 0) { nextDx = 0; nextDy = -1; }
+        if (direction === 'down' && dy === 0) { nextDx = 0; nextDy = 1; }
+        if (direction === 'left' && dx === 0) { nextDx = -1; nextDy = 0; }
+        if (direction === 'right' && dx === 0) { nextDx = 1; nextDy = 0; }
+    }
+
+    // ПК клавиши
+    window.addEventListener("keydown", e => {
+        initAudio();
+        const key = e.key.toLowerCase();
+        if (key === "arrowup" || key === "w" || key === "ц") changeDirection('up');
+        if (key === "arrowdown" || key === "s" || key === "ы") changeDirection('down');
+        if (key === "arrowleft" || key === "a" || key === "ф") changeDirection('left');
+        if (key === "arrowright" || key === "d" || key === "в") changeDirection('right');
+    });
+
+    // Мобильные кнопки с мгновенным откликом и вибрацией
+    const bindBtn = (id, dir) => {
+        const btn = document.getElementById(id);
+        btn.addEventListener("pointerdown", (e) => {
+            e.preventDefault(); 
+            initAudio(); 
+            triggerVibration(); 
+            changeDirection(dir);
+        });
+    };
+    bindBtn("ctrlUp", "up"); bindBtn("ctrlDown", "down"); bindBtn("ctrlLeft", "left"); bindBtn("ctrlRight", "right");
+
+    // Оставляем свайпы как альтернативу, но повышаем их точность для мелкого поля
+    let touchStartX = 0, touchStartY = 0;
+    touchArea.addEventListener("touchstart", e => {
+        initAudio();
+        touchStartX = e.changedTouches.clientX;
+        touchStartY = e.changedTouches.clientY;
+    }, { passive: true });
+
+    touchArea.addEventListener("touchmove", e => {
+        if (!touchStartX || !touchStartY) return;
+        let diffX = e.changedTouches.clientX - touchStartX;
+        let diffY = e.changedTouches.clientY - touchStartY;
+        const minDist = 30; // Чуть увеличили порог свайпа, чтобы избежать случайных микро-движений
+
+        if (Math.abs(diffX) > Math.abs(diffY)) {
+            if (Math.abs(diffX) > minDist) {
+                changeDirection(diffX > 0 ? 'right' : 'left');
+                touchStartX = 0; touchStartY = 0;
+            }
+        } else {
+            if (Math.abs(diffY) > minDist) {
+                changeDirection(diffY > 0 ? 'down' : 'up');
+                touchStartX = 0; touchStartY = 0;
+            }
+        }
+    }, { passive: true });
+
+    gameOverMenu.classList.add("active");
+</script>
+
+</body>
+</html>
